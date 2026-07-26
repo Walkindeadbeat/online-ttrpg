@@ -10,6 +10,11 @@ type Participant = {
   roll: number | null
   has_acted: boolean
   has_assisted: boolean
+  hp: number | null
+  maxHp: number | null
+  conditions: string[]
+  notes: string
+  deathSaves?: { successes: number; failures: number }
 }
 
 export default function PlayerPage() {
@@ -56,7 +61,15 @@ export default function PlayerPage() {
     }
   }
 
-  const initiative: Participant[] = game?.initiative || []
+  const initiative: Participant[] = (game?.initiative || []).map((p: any) => ({
+    hp: null,
+    maxHp: null,
+    conditions: [],
+    notes: '',
+    deathSaves: { successes: 0, failures: 0 },
+    ...p
+  }))
+
   const current = initiative[game?.current_index] || null
   const isMyTurn = current?.name === playerName && current?.type === 'player'
   const me = initiative.find(p => p.name === playerName)
@@ -86,7 +99,12 @@ export default function PlayerPage() {
         type: 'player',
         roll,
         has_acted: false,
-        has_assisted: false
+        has_assisted: false,
+        hp: null,
+        maxHp: null,
+        conditions: [],
+        notes: '',
+        deathSaves: { successes: 0, failures: 0 }
       })
     }
 
@@ -107,16 +125,29 @@ export default function PlayerPage() {
     )
 
     let nextIndex = game.current_index + 1
-    while (nextIndex < updated.length && (updated[nextIndex].has_acted || updated[nextIndex].has_assisted)) {
-      nextIndex++
-    }
+    if (nextIndex >= updated.length) nextIndex = 0
 
     await supabase.from('game_state').update({
       initiative: updated,
-      current_index: nextIndex >= updated.length ? 0 : nextIndex
+      current_index: nextIndex
     }).eq('id', 1)
 
     setActionText('')
+  }
+
+  const wait = async () => {
+    if (!isMyTurn || !current) return
+
+    const updated = [...initiative]
+    const currentIdx = game.current_index
+    const [person] = updated.splice(currentIdx, 1)
+    const newPos = Math.min(currentIdx + 1, updated.length)
+    updated.splice(newPos, 0, person)
+
+    await supabase.from('game_state').update({
+      initiative: updated,
+      current_index: currentIdx
+    }).eq('id', 1)
   }
 
   const assist = async (actionId: number) => {
@@ -142,176 +173,228 @@ export default function PlayerPage() {
     setDiceResult(`${r1} + ${r2} = ${r1 + r2}`)
   }
 
-  // ===== JOIN SCREEN =====
+  const rollD20 = () => {
+    const r = Math.floor(Math.random() * 20) + 1
+    setDiceResult(`d20: ${r}`)
+  }
+
+  // Shared comic styles
+  const panel = "bg-white text-black border-4 border-black rounded-sm shadow-[4px_4px_0_#000]"
+  const yellowPanel = "bg-yellow-300 text-black border-4 border-black rounded-sm shadow-[4px_4px_0_#000]"
+  const greenPanel = "bg-green-300 text-black border-4 border-black rounded-sm shadow-[4px_4px_0_#000]"
+  const redPanel = "bg-red-300 text-black border-4 border-black rounded-sm shadow-[4px_4px_0_#000]"
+
   if (!playerName) {
     return (
-      <div className="min-h-screen bg-gray-950 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-gray-900 rounded-xl p-8 shadow-lg border border-gray-800">
-          <h1 className="text-2xl font-bold mb-6 text-center">Join Session</h1>
+      <div className="min-h-screen bg-neutral-200 flex flex-col items-center justify-center p-6">
+        <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Comic+Neue:wght@700&display=swap" rel="stylesheet" />
+        <h1 className="text-5xl md:text-7xl text-yellow-400 mb-8 tracking-wide drop-shadow-[3px_3px_0_#000]" style={{ fontFamily: 'Bangers, cursive' }}>
+          An A.I. True Story
+        </h1>
+        <div className={`w-full max-w-md p-8 ${panel}`}>
+          <h2 className="text-3xl font-bold mb-6 text-center" style={{ fontFamily: 'Bangers, cursive' }}>Join Session</h2>
           <input
-            className="w-full p-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 mb-4 focus:outline-none focus:border-blue-500"
+            className="w-full p-3 border-4 border-black mb-4 text-lg"
             placeholder="Character name"
             value={nameInput}
             onChange={e => setNameInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && join()}
+            style={{ fontFamily: 'Comic Neue, cursive' }}
           />
           <button
             onClick={join}
-            className="w-full bg-blue-600 hover:bg-blue-500 py-3 rounded-lg font-medium transition"
+            className="w-full bg-blue-500 hover:bg-blue-400 text-white py-3 border-4 border-black font-bold text-xl"
+            style={{ fontFamily: 'Bangers, cursive' }}
           >
-            Join
+            JOIN!
           </button>
         </div>
       </div>
     )
   }
 
-  // ===== MAIN PLAYER VIEW =====
   return (
-    <div className="min-h-screen bg-gray-950 text-white p-4 md:p-6">
-      <div className="max-w-2xl mx-auto space-y-6">
+    <div className="min-h-screen bg-neutral-200 text-black p-4 md:p-6" style={{ fontFamily: 'Comic Neue, cursive' }}>
+      <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Comic+Neue:wght@700&display=swap" rel="stylesheet" />
+      
+      <div className="max-w-2xl mx-auto space-y-5">
 
-        {/* Header */}
-        <div className="flex justify-between items-start">
+        {/* Title */}
+        <div className="text-center">
+          <h1 className="text-4xl md:text-6xl text-yellow-400 tracking-wide drop-shadow-[3px_3px_0_#000]" style={{ fontFamily: 'Bangers, cursive' }}>
+            An A.I. True Story
+          </h1>
+        </div>
+
+        {/* Header Panel */}
+        <div className={`p-4 flex justify-between items-start ${panel}`}>
           <div>
-            <div className="text-sm text-gray-400">Playing as</div>
-            <div className="text-2xl font-bold">{playerName}</div>
+            <div className="text-sm font-bold">Playing as</div>
+            <div className="text-2xl font-bold" style={{ fontFamily: 'Bangers, cursive' }}>{playerName}</div>
           </div>
           <div className="text-right">
-            <div className="text-sm text-gray-400">Round {game?.round_number || 1}</div>
-            <div className="text-lg">
+            <div className="text-sm font-bold">Round {game?.round_number || 1}</div>
+            <div className="text-lg font-bold">
               Current:{' '}
-              <span className={`font-bold ${isMyTurn ? 'text-green-400' : 'text-yellow-400'}`}>
+              <span className={isMyTurn ? 'text-green-700' : 'text-red-700'}>
                 {current?.name || '—'}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Your Turn Banner */}
         {isMyTurn && !hasActed && (
-          <div className="bg-green-900/40 border border-green-600 text-green-300 text-center py-3 rounded-lg font-medium">
-            It is your turn!
+          <div className={`p-4 text-center text-xl font-bold ${greenPanel}`} style={{ fontFamily: 'Bangers, cursive' }}>
+            IT IS YOUR TURN — ACT OR WAIT!
           </div>
         )}
 
         {/* Initiative Order */}
-        <div className="bg-gray-900 rounded-xl p-4 border border-gray-800">
-          <h2 className="font-bold mb-3 text-gray-300">Initiative Order</h2>
+        <div className={`p-4 ${panel}`}>
+          <h2 className="text-2xl font-bold mb-3" style={{ fontFamily: 'Bangers, cursive' }}>Initiative Order</h2>
           {initiative.length === 0 ? (
-            <p className="text-gray-500 text-sm">No one has rolled yet.</p>
+            <p className="text-gray-600">No one has rolled yet.</p>
           ) : (
-            <div className="space-y-1">
-              {initiative.map((p, i) => (
-                <div
-                  key={p.id}
-                  className={`flex justify-between items-center px-3 py-2 rounded-lg text-sm ${
-                    i === game?.current_index
-                      ? 'bg-yellow-500/20 text-yellow-300 font-bold'
-                      : 'text-gray-300'
-                  }`}
-                >
-                  <span>
-                    {p.name}
-                    {p.type === 'enemy' && (
-                      <span className="ml-2 text-xs text-red-400">(Enemy)</span>
+            <div className="space-y-2">
+              {initiative.map((p, i) => {
+                const isDying = p.hp !== null && p.hp <= 0
+                const ds = p.deathSaves || { successes: 0, failures: 0 }
+
+                return (
+                  <div
+                    key={p.id}
+                    className={`p-3 border-4 border-black ${
+                      isDying ? 'bg-red-200' : i === game?.current_index ? 'bg-yellow-200' : 'bg-gray-100'
+                    }`}
+                  >
+                    <div className="flex justify-between items-center">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-lg" style={{ fontFamily: 'Bangers, cursive' }}>{p.name}</span>
+                        {p.type === 'enemy' && <span className="text-xs font-bold text-red-700">(ENEMY)</span>}
+                        {p.has_acted && <span className="text-xs bg-blue-600 text-white px-2 py-0.5 border-2 border-black">ACTED</span>}
+                        {p.has_assisted && <span className="text-xs bg-purple-600 text-white px-2 py-0.5 border-2 border-black">ASSISTED</span>}
+                        {isDying && <span className="text-xs bg-red-600 text-white px-2 py-0.5 border-2 border-black">DYING</span>}
+                      </div>
+                      <span className="font-bold">{p.roll ?? '—'}</span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 mt-1 text-sm font-bold">
+                      {(p.hp !== null || p.maxHp !== null) && (
+                        <span>HP: {p.hp ?? '?'} / {p.maxHp ?? '?'}</span>
+                      )}
+                      {p.conditions?.length > 0 && (
+                        <span className="text-orange-700">{p.conditions.join(', ')}</span>
+                      )}
+                    </div>
+
+                    {isDying && (
+                      <div className="mt-2 text-sm font-bold">
+                        <span className="text-green-700">Successes: {ds.successes}/3</span>
+                        <span className="mx-2">•</span>
+                        <span className="text-red-700">Failures: {ds.failures}/3</span>
+                        {ds.failures >= 3 && <span className="ml-2 text-red-800 font-bold">DEAD</span>}
+                      </div>
                     )}
-                  </span>
-                  <span className="font-mono">{p.roll ?? '—'}</span>
-                </div>
-              ))}
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>
 
-        {/* Dice + Fate */}
-        <div className="flex flex-wrap gap-3 items-center">
-          <button
-            onClick={roll2d6}
-            className="bg-gray-800 hover:bg-gray-700 border border-gray-700 px-4 py-2 rounded-lg transition"
-          >
-            Roll 2d6
+        {/* Dice */}
+        <div className={`p-4 flex flex-wrap gap-3 items-center ${panel}`}>
+          <button onClick={roll2d6} className="bg-yellow-400 hover:bg-yellow-300 border-4 border-black px-4 py-2 font-bold" style={{ fontFamily: 'Bangers, cursive' }}>
+            2d6
+          </button>
+          <button onClick={rollD20} className="bg-yellow-400 hover:bg-yellow-300 border-4 border-black px-4 py-2 font-bold" style={{ fontFamily: 'Bangers, cursive' }}>
+            d20
           </button>
           <button
             onClick={() => alert('Fate Token used! Grok will track it.')}
-            className="bg-purple-700 hover:bg-purple-600 px-4 py-2 rounded-lg transition"
+            className="bg-purple-500 hover:bg-purple-400 text-white border-4 border-black px-4 py-2 font-bold"
+            style={{ fontFamily: 'Bangers, cursive' }}
           >
-            Use Fate Token
+            Fate Token
           </button>
-          {diceResult && (
-            <span className="text-green-400 font-mono text-lg">{diceResult}</span>
-          )}
+          {diceResult && <span className="text-xl font-bold ml-2">{diceResult}</span>}
         </div>
 
-        {/* Roll Initiative */}
         {!me?.roll && (
           <button
             onClick={rollInitiative}
-            className="w-full bg-indigo-600 hover:bg-indigo-500 py-3 rounded-lg font-medium transition"
+            className="w-full bg-indigo-500 hover:bg-indigo-400 text-white py-4 border-4 border-black text-2xl font-bold"
+            style={{ fontFamily: 'Bangers, cursive' }}
           >
-            Roll Initiative (2d6)
+            ROLL INITIATIVE!
           </button>
         )}
 
-        {/* Action Input */}
         {isMyTurn && !hasActed && (
-          <div className="bg-gray-900 rounded-xl p-5 border border-gray-800">
-            <label className="block font-medium mb-2">Your Action</label>
+          <div className={`p-5 space-y-4 ${panel}`}>
+            <label className="block font-bold text-xl" style={{ fontFamily: 'Bangers, cursive' }}>Your Action</label>
             <textarea
-              className="w-full p-3 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 h-28 mb-3 focus:outline-none focus:border-green-500"
+              className="w-full p-3 border-4 border-black h-28 text-lg"
               value={actionText}
               onChange={e => setActionText(e.target.value)}
               placeholder="What do you do?"
             />
+            <div className="flex gap-3">
+              <button onClick={submitAction} className="flex-1 bg-green-500 hover:bg-green-400 text-white py-3 border-4 border-black font-bold text-xl" style={{ fontFamily: 'Bangers, cursive' }}>
+                SUBMIT
+              </button>
+              <button onClick={wait} className="flex-1 bg-gray-400 hover:bg-gray-300 py-3 border-4 border-black font-bold text-xl" style={{ fontFamily: 'Bangers, cursive' }}>
+                WAIT
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!isMyTurn && current && current.type === 'player' && !hasAssisted && !hasActed && (
+          <div className={`p-5 ${panel}`}>
+            <div className="text-center mb-3 font-bold text-lg">
+              Current turn: <span className="text-red-700">{current.name}</span>
+            </div>
+            <textarea
+              className="w-full p-2 border-4 border-black text-sm mb-3"
+              placeholder="How are you helping? (required)"
+              value={helpText}
+              onChange={e => setHelpText(e.target.value)}
+            />
             <button
-              onClick={submitAction}
-              className="w-full bg-green-600 hover:bg-green-500 py-3 rounded-lg font-medium transition"
+              onClick={() => {
+                const latest = actions.filter(a => a.player_name === current.name).pop()
+                if (latest) {
+                  assist(latest.id)
+                } else {
+                  alert('Wait until they submit an action, then you can assist.')
+                }
+              }}
+              className="w-full bg-purple-500 hover:bg-purple-400 text-white py-3 border-4 border-black font-bold text-xl"
+              style={{ fontFamily: 'Bangers, cursive' }}
             >
-              Submit Action
+              ASSIST {current.name.toUpperCase()}
             </button>
           </div>
         )}
 
-        {/* Actions + Assist */}
-        <div>
-          <h2 className="font-bold mb-3 text-gray-300">Actions this Round</h2>
+        {/* Actions Log */}
+        <div className={`p-4 ${panel}`}>
+          <h2 className="text-2xl font-bold mb-3" style={{ fontFamily: 'Bangers, cursive' }}>Actions this Round</h2>
           {actions.length === 0 && (
-            <p className="text-gray-500 text-sm">No actions yet.</p>
+            <p className="text-gray-600">No actions yet.</p>
           )}
           {actions.map(action => {
             const actionAssists = assists.filter(a => a.action_id === action.id)
             return (
-              <div
-                key={action.id}
-                className="bg-gray-900 rounded-xl p-4 mb-3 border border-gray-800"
-              >
-                <div className="font-medium text-yellow-300">{action.player_name}</div>
-                <div className="mt-1 text-gray-200">{action.action_text}</div>
-
+              <div key={action.id} className="mb-3 p-3 border-4 border-black bg-gray-100">
+                <div className="font-bold text-lg" style={{ fontFamily: 'Bangers, cursive' }}>{action.player_name}</div>
+                <div className="mt-1">{action.action_text}</div>
                 {actionAssists.length > 0 && (
-                  <div className="mt-3 text-sm text-green-400 space-y-1">
+                  <div className="mt-2 text-sm font-bold text-green-800 space-y-1">
                     {actionAssists.map(a => (
-                      <div key={a.id}>
-                        → <span className="font-medium">{a.helper_name}</span>: {a.help_description}
-                      </div>
+                      <div key={a.id}>→ {a.helper_name}: {a.help_description}</div>
                     ))}
-                  </div>
-                )}
-
-                {!hasAssisted && !hasActed && action.player_name !== playerName && (
-                  <div className="mt-4 pt-3 border-t border-gray-800">
-                    <textarea
-                      className="w-full p-2 rounded-lg bg-gray-800 border border-gray-600 text-white placeholder-gray-400 text-sm mb-2 focus:outline-none focus:border-purple-500"
-                      placeholder="How are you helping? (required)"
-                      value={helpText}
-                      onChange={e => setHelpText(e.target.value)}
-                    />
-                    <button
-                      onClick={() => assist(action.id)}
-                      className="bg-purple-600 hover:bg-purple-500 px-4 py-1.5 rounded-lg text-sm transition"
-                    >
-                      Assist {action.player_name}
-                    </button>
                   </div>
                 )}
               </div>
